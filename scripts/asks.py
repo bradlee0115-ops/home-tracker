@@ -72,41 +72,58 @@ def asil_page(code, page):
     raise last
  
  
-def fetch_asil(codes):
-    rows, ok, fail = [], [], []
+def fetch_code(code):
+    seen, got = set(), []
+    for page in range(1, 151):
+        lst = asil_page(code, page)
+        if page == 1 and not lst:          # 첫 페이지가 비면 일시 차단일 수 있어 10초 뒤 한 번 더
+            time.sleep(10)
+            lst = asil_page(code, page)
+            if not lst:
+                raise RuntimeError("매물 0건(일시 차단 가능성) — 실패로 처리해 재시도 대상")
+        new = [x for x in lst if x.get("mm_uid") not in seen]
+        if not new:
+            break
+        for x in new:
+            seen.add(x.get("mm_uid"))
+            x["_code"] = code
+            got.append(x)
+        time.sleep(0.3)
+    return got
+
+
+def fetch_asil(codes, prev_counts=None):
+    """동네(법정동)별로 받는다. 직전 정상 건수의 절반도 안 되면 중간에 끊긴 것으로 보고 15초 뒤 다시 받고,
+    그래도 적으면 그 동네는 실패 처리(해당 단지는 직전 값 유지, 30분 뒤 재시도 대상)."""
+    prev_counts = prev_counts or {}
+    rows, ok, fail, counts = [], [], [], {}
     streak = 0
     for code in codes:
         if streak >= 2 and not ok:   # 처음부터 연속 2곳 실패 = 아실 접속 불가로 보고 나머지는 건너뜀(직전값 유지)
             fail.append(code)
             continue
-        seen = set()
         try:
-            for page in range(1, 151):
-                lst = asil_page(code, page)
-                if page == 1 and not lst:          # 첫 페이지가 비면 일시 차단일 수 있어 10초 뒤 한 번 더
-                    time.sleep(10)
-                    lst = asil_page(code, page)
-                    if not lst:
-                        raise RuntimeError("매물 0건(일시 차단 가능성) — 실패로 처리해 재시도 대상")
-                new = [x for x in lst if x.get("mm_uid") not in seen]
-                if not new:
-                    break
-                for x in new:
-                    seen.add(x.get("mm_uid"))
-                    x["_code"] = code
-                    rows.append(x)
-                time.sleep(0.3)
+            got = fetch_code(code)
+            p = prev_counts.get(code, 0)
+            if p >= 100 and len(got) < p * 0.5:
+                print(f"아실 {code}: {len(got)}건(직전 {p}건) — 중간에 끊긴 것으로 보고 다시 받음")
+                time.sleep(15)
+                got = fetch_code(code)
+                if len(got) < p * 0.5:
+                    raise RuntimeError(f"{len(got)}건으로 직전 {p}건의 절반 미만 — 일부만 받아진 것으로 보고 실패 처리")
+            rows.extend(got)
+            counts[code] = len(got)
             ok.append(code)
             streak = 0
-            print(f"아실 {code}: {len(seen)}건")
+            print(f"아실 {code}: {len(got)}건")
             time.sleep(1.5)                          # 동네 사이 쉬어 가며 조회(연속 요청 차단 방지)
         except Exception as e:
             print(f"아실 {code} 실패: {e}")
             fail.append(code)
             streak += 1
-    return rows, ok, fail
- 
- 
+    return rows, ok, fail, counts
+
+
 def num(s):
     try:
         return float(str(s).replace(",", ""))
@@ -246,7 +263,13 @@ def update_asks(complexes):
     code_map = json.load(open(os.path.join(ROOT, "config", "asil_codes.json"), encoding="utf-8"))["codes"]
     codes = sorted({c for k in code_map.values() for c in k})
  
-    rows, ok, fail = fetch_asil(codes)
+    try:
+        prev_all = json.load(open(path, encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        prev_all = {}
+    prev_counts = (prev_all.get("asil") or {}).get("code_counts", {})
+    rows, ok, fail, counts = fetch_asil(codes, prev_counts)
+    code_counts = {**prev_counts, **counts}   # 실패한 동네는 직전 정상 건수를 그대로 기준으로 유지
     asil, unmatched = match_asil(rows, complexes, code_map)
  
     naver, ndate, skipped = {}, None, {}
@@ -272,7 +295,7 @@ def update_asks(complexes):
             result[n] = {"src": "none", "date": None, "n": 0}
  
     out = {"updated_at": dt.datetime.now(KST).isoformat(timespec="minutes"),
-           "asil": {"ok": not fail, "codes_ok": len(ok), "codes_fail": fail, "rows": len(rows),
+           "asil": {"ok": not fail, "codes_ok": len(ok), "codes_fail": fail, "rows": len(rows), "code_counts": code_counts,
                     "unmatched": sorted(unmatched.items(), key=lambda x: -x[1])[:30]},
            "naver": {"date": ndate.isoformat() if ndate else None, "fresh": naver_fresh,
                      "rows": sum(len(v) for v in naver.values()), "skipped": sorted(skipped.items(), key=lambda x: -x[1])[:30]},
