@@ -230,7 +230,7 @@
   }
  
   // 단지 상세 + 차트
-  let chart;
+  let chart, detType = null;
   const palette = ["#1E6A73", "#C23B22", "#2F5BB7", "#8A6D1F", "#6B4C9A"];
   let openName = null;
   // 상세 패널은 누른 행 바로 아래 펼침 행(tr.detail-row) 안으로 옮겨 보여준다.
@@ -311,6 +311,7 @@
     setTimeout(() => { map.invalidateSize(); map.setView([c.lat, c.lng], 16); }, 0);
   }
   function showDetail(name, noScroll) {
+    if (openName !== name) detType = null;
     openName = name;
     const c = cx.find((x) => x.name === name), ts = byCx[name] || [];
     parkDetail();
@@ -338,32 +339,51 @@
       return out;
     };
     const entries = Object.entries(groups).sort((a, b) => b[1].length - a[1].length);
+    const yr = now - 365 * 864e5, LIMIT = 15;
+    const recentMed = (v) => { const r = v.filter((p) => p.x >= now - 180 * 864e5).map((p) => p.y); return r.length ? medOf(r) : medOf(v.map((p) => p.y)); };
+    // 기본 선택: 15억 이하에서 거래가 가장 많은 평형(없으면 거래가 가장 많은 평형)
+    if (!entries.some(([k]) => k === detType)) {
+      const ok = entries.filter(([, v]) => recentMed(v) <= LIMIT);
+      detType = (ok[0] || entries[0] || [null])[0];
+    }
+    let tb = $("detail-types"); if (!tb) { tb = document.createElement("div"); tb.id = "detail-types"; tb.className = "chips"; tb.style.margin = "4px 0 10px"; $("chart").closest(".dgrid").before(tb); }
+    tb.innerHTML = entries.map(([k, v]) => { const m = recentMed(v);
+      return `<button type="button" aria-pressed="${k === detType}" data-t="${k}">${k} · ${v.length}건 · ${m.toFixed(1)}억${m > LIMIT ? " (15억 초과)" : ""}</button>`; }).join("");
+    tb.querySelectorAll("button").forEach((bt) => bt.onclick = () => { detType = bt.dataset.t; showDetail(name, true); });
+    const sel = (entries.find(([k]) => k === detType) || [null, []])[1].slice().sort((p, q) => p.x - q.x);
+    if (detType) $("detail-body").innerHTML = ts.filter((t) => sizeLabel(name, t.area) === detType).map((t) => `<tr class="${t.cancel ? "cancel" : ""}">
+      <td>${t.date}</td><td>${sizeLabel(name, t.area)}${unit === "평" ? ` <small>전용 ${t.area}㎡</small>` : ""}</td><td>${t.floor}층</td><td class="num">${eok(t.price)}</td></tr>`).join("");
+    // 환금성 지표: 최근 1년·3개월 거래 수, 평균 거래 간격, 가장 길게 거래가 없던 기간
+    const inYr = sel.filter((p) => p.x >= yr), in3m = sel.filter((p) => p.x >= now - 90 * 864e5);
+    let gapMax = 0; const xs = inYr.map((p) => p.x);
+    for (let i = 0; i < xs.length; i++) gapMax = Math.max(gapMax, (i ? xs[i] - xs[i - 1] : xs[i] - yr));
+    const lagEnd = now - 30 * 864e5;   // 실거래는 계약 후 30일 안에 신고되므로 최근 30일은 공백 계산에서 뺀다
+    if (xs.length) gapMax = Math.max(gapMax, lagEnd - xs[xs.length - 1]); else gapMax = 365 * 864e5;
+    const avgGap = inYr.length ? Math.round(365 / inYr.length) : null, gapD = Math.round(gapMax / 864e5);
+    const grade = inYr.length >= 12 && gapD <= 60 ? ["좋음", "up"] : inYr.length >= 5 && gapD <= 120 ? ["보통", ""] : ["약함", "down"];
     let le = $("detail-liq"); if (!le) { le = document.createElement("p"); le.id = "detail-liq"; le.className = "hint"; $("chart").closest(".chart-box").after(le); }
-    const hh = c.households || 0, yr = now - 365 * 864e5;
-    le.innerHTML = entries.length
-      ? `<b>환금성</b> 점 = 실거래 1건, 선 = 시세(추정: 직전 3개월 실거래 중앙값). 3개월간 거래가 없으면 선이 끊깁니다.<br>`
-        + entries.map(([k, v]) => { const n = v.filter((p) => p.x >= yr).length; return `${k}: 최근 1년 ${n}건`; }).join(" · ")
-        + (hh ? ` · 단지 전체 세대당 회전율 ${(ts.filter((t) => !t.cancel && day(t.date).getTime() >= yr).length / hh * 100).toFixed(1)}%` : "")
+    le.innerHTML = sel.length
+      ? `<b>${detType} 환금성: <span class="${grade[1]}">${grade[0]}</span></b><br>`
+        + `최근 1년 ${inYr.length}건 · 최근 3개월 ${in3m.length}건 · 평균 ${avgGap ? avgGap + "일에 1건" : "-"} · 거래 공백 최장 ${gapD}일<br>`
+        + `<small>점 = 실거래 1건, 선 = 시세(추정: 직전 3개월 실거래 중앙값), 점선 = 15억. 3개월간 거래가 없으면 선이 끊깁니다. 최근 30일은 신고 지연을 감안해 공백 계산에서 뺐습니다. `
+        + `기준: 1년 12건 이상·공백 60일 이하 '좋음', 5건 이상·공백 120일 이하 '보통'.</small>`
       : "";
     if (chart) chart.destroy();
-    if (window.Chart) {
-      const css = getComputedStyle(document.documentElement);
-      const ds = [];
-      entries.forEach(([k, v], i) => {
-        const col = palette[i % palette.length];
-        ds.push({ type: "line", label: `${k} 시세(추정)`, data: lineOf(v), borderColor: col, backgroundColor: col, borderWidth: 2, pointRadius: 0, tension: .25, spanGaps: false, order: 2 });
-        ds.push({ type: "scatter", label: k, data: v, backgroundColor: col, borderColor: css.getPropertyValue("--surface") || "#fff", borderWidth: 1.5, pointRadius: 5, pointHoverRadius: 7, order: 1 });
-      });
+    if (window.Chart && sel.length) {
+      const css = getComputedStyle(document.documentElement), col = palette[0];
+      const x0 = sel[0].x, ys = sel.map((p) => p.y);
       chart = new Chart($("chart"), {
-        data: { datasets: ds },
+        data: { datasets: [
+          { type: "line", label: "15억", data: [{ x: x0, y: LIMIT }, { x: now, y: LIMIT }], borderColor: css.getPropertyValue("--muted"), borderWidth: 1.5, borderDash: [6, 4], pointRadius: 0, order: 3 },
+          { type: "line", label: "시세(추정)", data: lineOf(sel), borderColor: col, borderWidth: 2, pointRadius: 0, tension: .25, spanGaps: false, order: 2 },
+          { type: "scatter", label: "실거래", data: sel, backgroundColor: "#C23B22", borderColor: css.getPropertyValue("--surface") || "#fff", borderWidth: 1.5, pointRadius: 5, pointHoverRadius: 7, order: 1 }] },
         options: {
           maintainAspectRatio: false,
-          plugins: { legend: { labels: { color: css.getPropertyValue("--ink"), filter: (it) => !it.text.endsWith("시세(추정)") } },
-            tooltip: { callbacks: { label: (c) => c.dataset.type === "line"
-              ? `${c.dataset.label} ${c.raw.y}억` : `${c.dataset.label} · ${c.raw.d} · ${c.raw.y.toFixed(2)}억` } } },
+          plugins: { legend: { labels: { color: css.getPropertyValue("--ink") } },
+            tooltip: { callbacks: { label: (c) => c.dataset.type === "scatter" ? `${c.raw.d} · ${c.raw.y.toFixed(2)}억` : `${c.dataset.label} ${(+c.raw.y).toFixed(2)}억` } } },
           scales: {
-            x: { type: "linear", ticks: { color: css.getPropertyValue("--muted"), callback: (v) => new Date(v).toISOString().slice(2, 7).replace("-", ".") }, grid: { color: css.getPropertyValue("--line") } },
-            y: { ticks: { color: css.getPropertyValue("--muted"), callback: (v) => v + "억" }, grid: { color: css.getPropertyValue("--line") } } } }
+            x: { type: "linear", min: x0, max: now, ticks: { color: css.getPropertyValue("--muted"), callback: (v) => new Date(v).toISOString().slice(2, 7).replace("-", ".") }, grid: { color: css.getPropertyValue("--line") } },
+            y: { suggestedMin: Math.min(...ys, LIMIT) - 0.5, suggestedMax: Math.max(...ys, LIMIT) + 0.5, ticks: { color: css.getPropertyValue("--muted"), callback: (v) => v + "억" }, grid: { color: css.getPropertyValue("--line") } } } }
       });
     }
     drawMap(c);
