@@ -377,6 +377,11 @@ def main():
     except Exception as e:
         print(f"호가 갱신 실패: {e}")
         a = {"asks_error": str(e)[:200]}
+    try:                                   # 하락기(2022.7~2023.6) 거래 분석: 과거 자료는 한 번만 받는다
+        import slump
+        a.update(slump.update_slump(complexes, fetch_month, build_matcher, os.environ.get("MOLIT_API_KEY")))
+    except Exception as e:
+        print(f"하락기 분석 실패: {e}")
     try:                                   # 지하철 노선(한 달에 한 번)
         import subway
         a.update(subway.update_subway(complexes))
