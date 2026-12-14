@@ -382,6 +382,11 @@ def main():
         a.update(slump.update_slump(complexes, fetch_month, build_matcher, os.environ.get("MOLIT_API_KEY")))
     except Exception as e:
         print(f"하락기 분석 실패: {e}")
+    try:                                   # '15억 규제' 시점 실거래 추적
+        import rule15
+        a.update(rule15.update_rule15(fetch_month, os.environ.get("MOLIT_API_KEY")))
+    except Exception as e:
+        print(f"15억 규제 분석 실패: {e}")
     try:                                   # 지하철 노선(한 달에 한 번)
         import subway
         a.update(subway.update_subway(complexes))
