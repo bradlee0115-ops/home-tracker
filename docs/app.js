@@ -324,19 +324,45 @@
       <td>${t.date}</td><td>${sizeLabel(name, t.area)}${unit === "평" ? ` <small>전용 ${t.area}㎡</small>` : ""}</td><td>${t.floor}층</td><td class="num">${eok(t.price)}</td></tr>`).join("")
       : `<tr><td colspan="4">이 기간에 연결된 실거래가 없습니다. 이름이 다르게 등록돼 있을 수 있으니 아래 '연결 안 된 단지명'을 확인하세요.</td></tr>`;
     const groups = {};
-    for (const t of ts.filter((t) => !t.cancel)) (groups[sizeLabel(name, t.area)] ||= []).push({ x: day(t.date).getTime(), y: t.price / 10000 });
+    for (const t of ts.filter((t) => !t.cancel)) (groups[sizeLabel(name, t.area)] ||= []).push({ x: day(t.date).getTime(), y: t.price / 10000, d: t.date });
+    // 시세선(추정): 매주 '직전 90일 실거래 중앙값'. 90일 안에 거래가 없으면 선이 끊긴다 → 끊긴 구간 = 환금성 약한 구간.
+    const W = 7 * 864e5, WIN = 90 * 864e5, now = Date.now();
+    const medOf = (a) => { a = [...a].sort((x, y) => x - y); const m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
+    const lineOf = (pts) => {
+      if (!pts.length) return [];
+      const start = Math.min(...pts.map((p) => p.x)), out = [];
+      for (let x = start; x <= now; x += W) {
+        const w = pts.filter((p) => p.x <= x && p.x > x - WIN).map((p) => p.y);
+        out.push({ x, y: w.length ? +medOf(w).toFixed(2) : null });
+      }
+      return out;
+    };
+    const entries = Object.entries(groups).sort((a, b) => b[1].length - a[1].length);
+    let le = $("detail-liq"); if (!le) { le = document.createElement("p"); le.id = "detail-liq"; le.className = "hint"; $("chart").closest(".chart-box").after(le); }
+    const hh = c.households || 0, yr = now - 365 * 864e5;
+    le.innerHTML = entries.length
+      ? `<b>환금성</b> 점 = 실거래 1건, 선 = 시세(추정: 직전 3개월 실거래 중앙값). 3개월간 거래가 없으면 선이 끊깁니다.<br>`
+        + entries.map(([k, v]) => { const n = v.filter((p) => p.x >= yr).length; return `${k}: 최근 1년 ${n}건`; }).join(" · ")
+        + (hh ? ` · 단지 전체 세대당 회전율 ${(ts.filter((t) => !t.cancel && day(t.date).getTime() >= yr).length / hh * 100).toFixed(1)}%` : "")
+      : "";
     if (chart) chart.destroy();
     if (window.Chart) {
       const css = getComputedStyle(document.documentElement);
+      const ds = [];
+      entries.forEach(([k, v], i) => {
+        const col = palette[i % palette.length];
+        ds.push({ type: "line", label: `${k} 시세(추정)`, data: lineOf(v), borderColor: col, backgroundColor: col, borderWidth: 2, pointRadius: 0, tension: .25, spanGaps: false, order: 2 });
+        ds.push({ type: "scatter", label: k, data: v, backgroundColor: col, borderColor: css.getPropertyValue("--surface") || "#fff", borderWidth: 1.5, pointRadius: 5, pointHoverRadius: 7, order: 1 });
+      });
       chart = new Chart($("chart"), {
-        type: "scatter",
-        data: { datasets: Object.entries(groups).map(([k, v], i) => ({ label: k, data: v, backgroundColor: palette[i % palette.length], pointRadius: 5 })) },
+        data: { datasets: ds },
         options: {
           maintainAspectRatio: false,
-          plugins: { legend: { labels: { color: css.getPropertyValue("--ink") } },
-            tooltip: { callbacks: { label: (c) => `${new Date(c.raw.x).toISOString().slice(0, 10)} · ${c.raw.y.toFixed(2)}억` } } },
+          plugins: { legend: { labels: { color: css.getPropertyValue("--ink"), filter: (it) => !it.text.endsWith("시세(추정)") } },
+            tooltip: { callbacks: { label: (c) => c.dataset.type === "line"
+              ? `${c.dataset.label} ${c.raw.y}억` : `${c.dataset.label} · ${c.raw.d} · ${c.raw.y.toFixed(2)}억` } } },
           scales: {
-            x: { ticks: { color: css.getPropertyValue("--muted"), callback: (v) => new Date(v).toISOString().slice(2, 7).replace("-", ".") }, grid: { color: css.getPropertyValue("--line") } },
+            x: { type: "linear", ticks: { color: css.getPropertyValue("--muted"), callback: (v) => new Date(v).toISOString().slice(2, 7).replace("-", ".") }, grid: { color: css.getPropertyValue("--line") } },
             y: { ticks: { color: css.getPropertyValue("--muted"), callback: (v) => v + "억" }, grid: { color: css.getPropertyValue("--line") } } } }
       });
     }
