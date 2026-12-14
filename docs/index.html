@@ -7,7 +7,7 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏠</text></svg>">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="style.css?v=20261117-5">
+<link rel="stylesheet" href="style.css?v=20261214-1">
 </head>
 <body>
 <header class="top">
@@ -60,19 +60,21 @@
   </section>
 
   <section aria-labelledby="sl-h" id="slump-sec">
-    <div class="section-head">
-      <h2 id="sl-h">하락기 거래 활발 단지</h2>
-      <div class="chips" id="sl-chips" role="group" aria-label="하락기 표 지역 선택"></div>
-    </div>
+    <div class="section-head"><h2 id="sl-h">환금성 비교: 하락기에도 팔렸나</h2></div>
     <p class="hint" id="sl-hint">하락기 자료를 불러오는 중입니다.</p>
-    <div class="table-wrap">
-      <table class="dong slump"><thead><tr>
-        <th scope="col">#</th><th scope="col">단지</th><th scope="col">동</th>
-        <th scope="col" class="num">하락기 거래</th><th scope="col" class="num">세대당 회전율</th>
-        <th scope="col" class="num">최근 1년 거래</th>
-        <th scope="col">주력 평형: 하락기 최저 · 중앙값 → 최근 1년 중앙값</th>
-      </tr></thead><tbody id="sl-body"></tbody></table>
-    </div>
+    <div class="sl-legend"><span><i style="background:var(--up)"></i>하락기 회전율 (2022.07~2023.06)</span><span><i style="background:var(--line)"></i>최근 1년 회전율</span></div>
+    <div class="chart-box" id="sl-box" style="height:520px"><canvas id="sl-chart" role="img" aria-label="관심 단지별 하락기와 최근 1년 세대당 거래회전율 비교 막대그래프"></canvas></div>
+    <details class="sl-all"><summary>관심 단지 전체 표 보기</summary>
+      <div class="chips" id="sl-chips" role="group" aria-label="하락기 표 지역 선택" style="margin:10px 0"></div>
+      <div class="table-wrap">
+        <table class="dong slump"><thead><tr>
+          <th scope="col">#</th><th scope="col">단지</th><th scope="col">동</th>
+          <th scope="col" class="num">하락기 거래</th><th scope="col" class="num">세대당 회전율</th>
+          <th scope="col" class="num">최근 1년 거래</th>
+          <th scope="col">주력 평형: 하락기 최저 · 중앙값 → 최근 1년 중앙값</th>
+        </tr></thead><tbody id="sl-body"></tbody></table>
+      </div>
+    </details>
   </section>
 
   <section aria-labelledby="dong-h">
@@ -106,6 +108,6 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="app.js?v=20261214-4"></script>
-<script src="slump.js?v=20261214-1"></script>
+<script src="slump.js?v=20261214-2"></script>
 </body>
 </html>
